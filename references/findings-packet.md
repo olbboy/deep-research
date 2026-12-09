@@ -14,11 +14,12 @@ Template: `assets/findings-packet-template.md`, `assets/verification-log-templat
 ## Packet — bắt buộc có
 
 1. Objective, thị trường, thời điểm (UTC+7, `DD/MM/YYYY`)
-2. Công cụ đã dùng (`mr` / web runtime) và engine verifier nếu có (`logprob` / `sampling`)
-3. Bảng claim: câu · tag · số đúng như nguồn (không làm tròn) · URL · `primary_origin` · `source_type`
-4. Range khi nhiều hãng khác số — mỗi nguồn một con số
-5. Section điểm mù / câu mở / cờ human-review (đúng 3 câu nếu gate yêu cầu)
-6. Claim `Sai`: không ở body; trỏ sang log
+2. Công cụ đã dùng (`mr` / web runtime) và engine verifier nếu có (`logprob` / `sampling`); tổng `cost_usd` của các lệnh `monid run` nếu có
+3. Bảng KIQ: câu · `priority` · `question_type` · trạng thái (đã trả lời / còn mở / điểm mù)
+4. Bảng claim: câu · tag · số đúng như nguồn (không làm tròn) · URL · `primary_origin` · `source_type` (`AI-search` / `non-AI`; `gateway` chỉ khi bản ghi Monid chưa có trang gốc)
+5. Range khi nhiều hãng khác số — mỗi nguồn một con số
+6. Section điểm mù / câu mở / cờ human-review (đúng 3 câu nếu gate yêu cầu)
+7. Claim `Sai`: không ở body; trỏ sang log
 
 ## Mapping verdict → tag
 

@@ -11,6 +11,6 @@ Bằng chứng (tam giác hóa):
 Diễn giải thay thế:
 Yếu tố bất định:
 Nguồn (theo độ độc lập):
-  - url · source_type: {AI-search | non-AI} · primary_origin:
+  - url · source_type: {AI-search | non-AI | gateway} · primary_origin:
 Independence: max_tag={...} · origins:
 ---

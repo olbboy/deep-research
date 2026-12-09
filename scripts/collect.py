@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Deep-research collectors: Serper (Google SERP), Brave Search, Jina (search + reader), SearXNG (local metasearch).
+"""Deep-research collectors: Serper (Google SERP), Brave Search, Jina (search + reader), SearXNG (local metasearch),
+Monid (API gateway: free search / fetch plus cost-capped structured endpoints).
 
 Every sub-command prints ONE normalized JSON document to stdout so the research
 loop can treat all providers the same way:
@@ -8,7 +9,8 @@ loop can treat all providers the same way:
 
 Each result carries `origin` (registrable domain of the result URL) because the
 Independence round groups evidence by origin, never by the search engine that
-surfaced it. Search engines are index/transport only; they are NOT sources.
+surfaced it. Search engines and the Monid gateway are index/transport only; they
+are NOT sources. A Monid record with no web URL has an empty `origin`.
 
 API keys are read from the environment first, then from `.env` files in
 priority order: skill-local `.env` -> ~/.claude/skills/.env -> ~/.claude/.env.
@@ -279,6 +281,118 @@ def run_searxng(args: argparse.Namespace) -> dict:
     return envelope("searxng", "search", args.query, results, data if args.raw else None, **meta)
 
 
+def run_monid(args: argparse.Namespace) -> dict:
+    """Monid API gateway: free search / fetch, plus discover -> inspect -> run for paid endpoints."""
+    import monid_client as mc  # sibling module, imported lazily like searxng_runtime
+
+    client = mc.MonidClient(mc.http_transport(require_key("MONID_API_KEY"), ssl_context()))
+    try:
+        return MONID_ACTIONS[args.action](client, mc, args)
+    except ValueError as exc:
+        fail(str(exc), code=2)
+    except mc.MonidError as exc:
+        fail(f"monid {args.action}: {exc} [{exc.code}]", code=3)
+
+
+def monid_balance(client, mc, args) -> dict:
+    data = client.balance()
+    money = lambda key: (data.get(key) or {}).get("value")  # noqa: E731
+    return {"provider": "monid", "kind": "balance", "balance_usd": money("balance"), "held_usd": money("held")}
+
+
+def monid_search(client, mc, args) -> dict:
+    run = client.search(args.query, domain_type=args.domain_type, location=args.location,
+                        language=args.language, timeout_s=args.timeout)
+    items = [it for it in (mc.find_items(run.get("output")) or []) if isinstance(it, dict)][: args.num]
+    results = [
+        result(i, it.get("title") or it.get("name"), mc.primary_url(it),
+               it.get("snippet") or it.get("description") or it.get("summary"),
+               it.get("published_date") or it.get("date"), site=it.get("site_name") or it.get("publisher"))
+        for i, it in enumerate(items, 1)
+    ]
+    return envelope("monid", "search", args.query, results, run if args.raw else None,
+                    domain_type=args.domain_type, location=args.location, **monid_run_meta(mc, run))
+
+
+def monid_fetch(client, mc, args) -> dict:
+    runs = client.fetch(args.urls, fmt=args.format, timeout_s=args.timeout)
+    pages, errors = [], []
+    for run in runs:
+        output = run.get("output")
+        errors += (output.get("errors") or []) if isinstance(output, dict) else []
+        for page in mc.find_items(output) or []:
+            if not isinstance(page, dict):
+                continue
+            content = page.get("text") or page.get("markdown") or page.get("content") or page.get("html") or ""
+            if not isinstance(content, str):
+                content = json.dumps(content, ensure_ascii=False)
+            url = page.get("final_url") or page.get("url") or ""
+            pages.append({
+                "rank": len(pages) + 1,
+                "title": page.get("title"),
+                "url": url,
+                "origin": origin_of(url),
+                "source_type": "non-AI",
+                "content": content[: args.max_chars],
+                "truncated": len(content) > args.max_chars,
+            })
+    costs = [c for c in (mc.cost_usd(r) for r in runs) if c is not None]
+    return envelope("monid", "fetch", " ".join(args.urls), pages, runs if args.raw else None,
+                    endpoint=f"{mc.FREE_PROVIDER}:{mc.FREE_FETCH_ENDPOINT}", errors=errors,
+                    cost_usd=sum(costs) if costs else None)
+
+
+def monid_discover(client, mc, args) -> dict:
+    data = client.discover(args.query, limit=args.limit, free_only=args.free)
+    cards = mc.find_items(data) or data.get("endpoints") or []
+    return {"provider": "monid", "kind": "discover", "query": args.query, "count": len(cards), "endpoints": cards}
+
+
+def monid_inspect(client, mc, args) -> dict:
+    return {"provider": "monid", "kind": "inspect", "endpoint": f"{args.endpoint_provider}:{args.endpoint}",
+            **client.inspect(args.endpoint_provider, args.endpoint)}
+
+
+def monid_run(client, mc, args) -> dict:
+    try:
+        payload = json.loads(args.input) if args.input else None
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"--input is not valid JSON: {exc}") from exc
+    run = client.run(args.endpoint_provider, args.endpoint, input_data=payload,
+                     max_cost=args.max_cost, timeout_s=args.timeout)
+    output = run.get("output")
+    items = mc.find_items(output)
+    label = f"{args.endpoint_provider}:{args.endpoint}"
+    if items is None:  # a single record, not a list: hand it over whole
+        return envelope("monid", "run", label, [], run if args.raw else None,
+                        output=output, source_urls=mc.all_urls(output), **monid_run_meta(mc, run))
+    results = []
+    for i, it in enumerate(items[: args.max_items], 1):
+        record = it if isinstance(it, dict) else {"value": it}
+        results.append(result(
+            i, record.get("title") or record.get("name"), mc.primary_url(record),
+            record.get("snippet") or record.get("description") or record.get("summary"),
+            record.get("published_date") or record.get("date"),
+            source_type="gateway", record=record,
+        ))
+    return envelope("monid", "run", label, results, run if args.raw else None,
+                    total_items=len(items), **monid_run_meta(mc, run))
+
+
+def monid_run_meta(mc, run: dict) -> dict:
+    return {"run_id": run.get("runId"), "cost_usd": mc.cost_usd(run)}
+
+
+MONID_ACTIONS = {
+    "balance": monid_balance,
+    "search": monid_search,
+    "fetch": monid_fetch,
+    "discover": monid_discover,
+    "inspect": monid_inspect,
+    "run": monid_run,
+}
+
+
 # ------------------------------------------------------------------------ cli
 
 
@@ -339,6 +453,50 @@ def build_parser() -> argparse.ArgumentParser:
     sx.add_argument("--stop", action="store_true", help="stop the local instance this skill started")
     common(sx)
     sx.set_defaults(func=run_searxng)
+
+    m = sub.add_parser("monid", help="Monid API gateway: free search/fetch + cost-capped structured endpoints")
+    msub = m.add_subparsers(dest="action", required=True)
+    m.set_defaults(func=run_monid)
+
+    def monid_common(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--raw", action="store_true", help="include the gateway's raw run payload under `raw`")
+        sp.add_argument("--out", type=Path, help="also write the JSON document to this file")
+        sp.add_argument("--timeout", type=int, default=120, help="seconds to wait for the run to finish")
+
+    monid_common(msub.add_parser("balance", help="wallet balance ($0)"))
+
+    ms = msub.add_parser("search", help="live web / news / paper search ($0)")
+    ms.add_argument("query")
+    ms.add_argument("--domain-type", choices=["web", "news", "research_paper"], default="web")
+    ms.add_argument("--location", help="2-letter country code, e.g. VN")
+    ms.add_argument("--language", help="e.g. vi")
+    ms.add_argument("--num", type=int, default=10)
+    monid_common(ms)
+
+    mf = msub.add_parser("fetch", help="browser-rendered page fetch, 1+ URLs ($0)")
+    mf.add_argument("urls", nargs="+")
+    mf.add_argument("--format", choices=["markdown", "html", "json"], default="markdown")
+    mf.add_argument("--max-chars", type=int, default=20000, help="truncate each page's content")
+    monid_common(mf)
+
+    md = msub.add_parser("discover", help="find endpoints in the catalog by meaning ($0)")
+    md.add_argument("query")
+    md.add_argument("--limit", type=int, default=10)
+    md.add_argument("--free", action="store_true", help="only $0 endpoints")
+    monid_common(md)
+
+    mi = msub.add_parser("inspect", help="input schema and live price of one endpoint ($0)")
+    mi.add_argument("endpoint_provider", metavar="provider")
+    mi.add_argument("endpoint", help="endpoint path, e.g. /free/search")
+    monid_common(mi)
+
+    mr = msub.add_parser("run", help="execute one endpoint under a hard cost ceiling (may bill the wallet)")
+    mr.add_argument("endpoint_provider", metavar="provider")
+    mr.add_argument("endpoint")
+    mr.add_argument("-i", "--input", help="endpoint input as a JSON object")
+    mr.add_argument("--max-cost", type=float, default=0.05, help="USD ceiling for this run (0 = free only, cap 5.00)")
+    mr.add_argument("--max-items", type=int, default=25)
+    monid_common(mr)
     return p
 
 

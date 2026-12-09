@@ -3,6 +3,7 @@ title: "Findings packet — {topic}"
 generated: "{YYYY-MM-DD}"
 timezone: "UTC+7"
 tools: "{mr | runtime-web}"
+monid_cost_usd: "{0 | tổng cost_usd các lệnh monid run}"
 verifier_engine: "{logprob | sampling | none}"
 ---
 
@@ -16,6 +17,12 @@ verifier_engine: "{logprob | sampling | none}"
 
 - Thị trường:
 - Thời điểm cắt (DD/MM/YYYY UTC+7):
+
+## KIQ
+
+| KIQ | priority | question_type | Trạng thái |
+|-----|----------|---------------|------------|
+| | {essential / supporting / peripheral} | {fact / research / judgment / primary / preference} | {đã trả lời / còn mở / điểm mù} |
 
 ## Claim đã kiểm
 
