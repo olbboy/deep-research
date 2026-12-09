@@ -141,6 +141,24 @@ class RunLifecycle(unittest.TestCase):
             self.assertEqual(ctx.exception.code, status)
 
 
+class Transport(unittest.TestCase):
+    def test_read_timeout_becomes_a_monid_error_and_uses_the_given_timeout(self):
+        seen = {}
+
+        def slow(req, timeout, context):
+            seen["timeout"] = timeout
+            raise TimeoutError("The read operation timed out")
+
+        original = mc.urllib.request.urlopen
+        mc.urllib.request.urlopen = slow
+        try:
+            send = mc.http_transport("k" * 30, None, timeout_s=240)
+            with self.assertRaises(mc.MonidError) as ctx:
+                send("POST", "/v1/run", {})
+        finally:
+            mc.urllib.request.urlopen = original
+        self.assertEqual((ctx.exception.code, seen["timeout"]), ("TIMEOUT", 240))
+
 class OutputHelpers(unittest.TestCase):
     def test_cost_is_read_from_each_billing_shape(self):
         self.assertEqual(mc.cost_usd({"cost": {"value": 0.02}}), 0.02)

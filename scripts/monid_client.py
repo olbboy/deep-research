@@ -69,8 +69,12 @@ def base_url() -> str:
     return (os.environ.get("MONID_API_BASE_URL", "").strip() or DEFAULT_BASE_URL).rstrip("/")
 
 
-def http_transport(api_key: str, ssl_ctx: ssl.SSLContext) -> Transport:
-    """Real transport. HTTP error statuses are returned, not raised, so `run()` can branch on them."""
+def http_transport(api_key: str, ssl_ctx: ssl.SSLContext, *, timeout_s: float = HTTP_TIMEOUT_S) -> Transport:
+    """Real transport. HTTP error statuses are returned, not raised, so `run()` can branch on them.
+
+    A synchronous run holds the connection open until it finishes, so the socket timeout
+    has to cover the whole run, not just one round trip.
+    """
 
     def send(method: str, path: str, body: dict | None) -> tuple[int, dict, dict]:
         data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -87,12 +91,15 @@ def http_transport(api_key: str, ssl_ctx: ssl.SSLContext) -> Transport:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S, context=ssl_ctx) as resp:
+            with urllib.request.urlopen(req, timeout=timeout_s, context=ssl_ctx) as resp:
                 status, raw, headers = resp.status, resp.read(), dict(resp.headers)
         except urllib.error.HTTPError as exc:
             status, raw, headers = exc.code, exc.read(), dict(exc.headers or {})
         except urllib.error.URLError as exc:
             raise MonidError(f"network error for api.monid.ai: {exc.reason}", code="NETWORK") from exc
+        except TimeoutError as exc:  # a read timeout escapes urllib as a bare socket error
+            raise MonidError(f"api.monid.ai did not answer within {timeout_s:.0f}s; retry or raise --timeout",
+                             code="TIMEOUT") from exc
         try:
             parsed = json.loads(raw.decode("utf-8")) if raw else {}
         except (json.JSONDecodeError, UnicodeDecodeError):
