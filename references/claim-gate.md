@@ -26,8 +26,9 @@ Nếu `kiem-chung-thong-tin` chạy: giữ nguyên khối tiếng Việt trong l
 | `source_type` | Ví dụ |
 |---------------|--------|
 | AI-search | `codex`, `gemini-deep-research`, `glm-search`, Grok/Cursor search |
-| non-AI | World Bank, FRED, SEC, filing, trang hãng, primary; trang gốc đọc qua `jina-read` |
-| index (không tính là nguồn) | `serper`, `brave`, `jina-search`, `searxng` — chỉ dẫn tới URL; origin = domain của URL kết quả |
+| non-AI | World Bank, FRED, SEC, filing, trang hãng, primary; trang gốc đọc qua `jina-read` / `monid fetch` |
+| index (không tính là nguồn) | `serper`, `brave`, `jina-search`, `searxng`, `monid search` — chỉ dẫn tới URL; origin = domain của URL kết quả |
+| gateway (không tính là nguồn) | `monid run` — cổng trung chuyển tới nhà cung cấp dữ liệu; origin = URL web trong từng bản ghi. Bản ghi không có URL web → chưa có origin, trần `[LOW CONFIDENCE]` cho tới khi tìm được trang gốc |
 
 `[CONFIRMED]` chỉ khi ≥1 non-AI **hoặc** ≥2 AI-search khác **primary origin**.
 Hai AI-search chung origin = 1 nguồn → trần `[ASSESSED]`.
@@ -36,7 +37,7 @@ Hai AI-search chung origin = 1 nguồn → trần `[ASSESSED]`.
 mr verify-sources "<url1>" "<url2>" ... --json
 ```
 
-Không `mr`: nhóm registrable domain; bỏ URL giả `codex://` / `grok://`. Analyst vẫn phải xác nhận origin là sơ cấp (bài syndicate không tính origin riêng).
+Không `mr`: nhóm registrable domain; bỏ URL giả `codex://` / `grok://` / `monid://`. Analyst vẫn phải xác nhận origin là sơ cấp (bài syndicate không tính origin riêng).
 
 ## Mapping tag
 
