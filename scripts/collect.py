@@ -285,7 +285,7 @@ def run_monid(args: argparse.Namespace) -> dict:
     """Monid API gateway: free search / fetch, plus discover -> inspect -> run for paid endpoints."""
     import monid_client as mc  # sibling module, imported lazily like searxng_runtime
 
-    client = mc.MonidClient(mc.http_transport(require_key("MONID_API_KEY"), ssl_context()))
+    client = mc.MonidClient(mc.http_transport(require_key("MONID_API_KEY"), ssl_context(), timeout_s=args.timeout))
     try:
         return MONID_ACTIONS[args.action](client, mc, args)
     except ValueError as exc:
